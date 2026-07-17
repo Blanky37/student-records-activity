@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapúa Student Records</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <nav class="navbar navbar-dark bg-mapua shadow mb-5 py-3">
+        <div class="container">
+            <span class="navbar-brand mb-0 h1 fw-bold">MAPÚA <span class="text-warning-gold">STUDENT RECORDS SYSTEM</span></span>
+        </div>
+    </nav>
+
+    <div class="container">
+        <!-- System Banner Alerts -->
+        <div id="alertBox" class="alert d-none shadow-sm fade show mb-4 border-0 d-flex align-items-center justify-content-between" role="alert">
+            <span id="alertMessage" class="fw-semibold"></span>
+            <button type="button" class="btn-close" onclick="dismissAlert()"></button>
+        </div>
+
+        <div class="row g-4">
+            <!-- Form Section -->
+            <div class="col-md-4">
+                <div id="formCard" class="card shadow border-0 card-accent custom-card">
+                    <div class="card-body p-4">
+                        <div class="d-flex align-items-center mb-4">
+                            <div class="accent-indicator me-2"></div>
+                            <h4 id="formTitle" class="card-title mb-0 text-mapua fw-bold">Register Student</h4>
+                        </div>
+                        
+                        <form id="studentForm" onsubmit="event.preventDefault(); processForm();">
+                            <input type="hidden" id="rowIndex" value="">
+                            
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold text-secondary">Full Name</label>
+                                <input type="text" id="studentName" class="form-control custom-input" placeholder="e.g., Juan Dela Cruz">
+                                <div id="nameError" class="form-text text-danger d-none">Please enter a valid name (letters and spaces only).</div>
+                            </div>
+                            
+                            <div class="mb-4">
+                                <label class="form-label fw-semibold text-secondary">Course / Program</label>
+                                <input type="text" id="studentCourse" class="form-control custom-input" placeholder="e.g., BSIT">
+                                <div id="courseError" class="form-text text-danger d-none">Course field cannot be left empty.</div>
+                            </div>
+                            
+                            <div class="d-grid gap-2">
+                                <button type="submit" id="submitBtn" class="btn btn-mapua fw-bold py-2.5 shadow-sm d-flex align-items-center justify-content-center">
+                                    <span id="btnSpinner" class="spinner-border spinner-border-sm me-2 d-none" role="status"></span>
+                                    <span id="btnText">Add Student Profile</span>
+                                </button>
+                                <button type="button" id="cancelBtn" class="btn btn-light border py-2.5 text-secondary btn-sm d-none" onclick="resetForm()">Cancel Selection</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Table Section -->
+            <div class="col-md-8">
+                <div id="tableCard" class="card shadow border-0 card-accent custom-card">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <h4 class="card-title mb-0 text-mapua fw-bold">Student Database Records</h4>
+                            <span class="badge rounded-pill bg-mapua-gold fw-bold px-3 py-2 shadow-sm">Active Repository</span>
+                        </div>
+                        <div class="table-responsive rounded-3 overflow-hidden">
+                            <table class="table table-hover align-middle mb-0 custom-table">
+                                <thead class="bg-mapua text-white">
+                                    <tr>
+                                        <th class="py-3 px-4">ID</th>
+                                        <th class="py-3">Student Name</th>
+                                        <th class="py-3">Course</th>
+                                        <th class="text-center py-3 px-4">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tableBody">
+                                    <tr>
+                                        <td colspan="4" class="text-center text-muted py-5">Connecting to Google Sheet data matrix...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz4M4SS20DXGaje-sD5QeQ68uSvzxhmGBAELiEWQgRdy4veIU3J1lDXfmPqut9HzO7IKQ/exec";
+
+    let localDataCache = [];
+    let alertTimeout;
+
+    document.addEventListener("DOMContentLoaded", fetchRecords);
+
+    function triggerLoading(isLoading) {
+        const formCard = document.getElementById('formCard');
+        const tableCard = document.getElementById('tableCard');
+        const submitBtn = document.getElementById('submitBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const spinner = document.getElementById('btnSpinner');
+        const fields = ['studentName', 'studentCourse'];
+        const actionButtons = document.querySelectorAll('.custom-table button');
+
+        if (isLoading) {
+            formCard.classList.add('card-disabled');
+            tableCard.classList.add('card-disabled');
+            submitBtn.disabled = true;
+            cancelBtn.disabled = true;
+            spinner.classList.remove('d-none');
+            fields.forEach(id => document.getElementById(id).disabled = true);
+            actionButtons.forEach(btn => btn.disabled = true);
+        } else {
+            formCard.classList.remove('card-disabled');
+            tableCard.classList.remove('card-disabled');
+            submitBtn.disabled = false;
+            cancelBtn.disabled = false;
+            spinner.classList.add('d-none');
+            fields.forEach(id => document.getElementById(id).disabled = false);
+            actionButtons.forEach(btn => btn.disabled = false);
+        }
+    }
+
+    function showNotification(message, alertClass) {
+        clearTimeout(alertTimeout);
+        const alertBox = document.getElementById('alertBox');
+        const alertMessage = document.getElementById('alertMessage');
+        
+        alertBox.className = `alert shadow-sm fade show mb-4 border-0 d-flex align-items-center justify-content-between ${alertClass}`;
+        alertMessage.innerText = message;
+        alertBox.classList.remove('d-none');
+
+        alertTimeout = setTimeout(dismissAlert, 4000);
+    }
+
+    function dismissAlert() {
+        document.getElementById('alertBox').classList.add('d-none');
+    }
+
+    function fetchRecords() {
+        triggerLoading(true);
+        fetch(WEB_APP_URL)
+            .then(res => res.json())
+            .then(data => {
+                renderTable(data);
+                triggerLoading(false);
+            })
+            .catch(err => {
+                console.error("Error reading data: ", err);
+                showNotification("Failed to fetch cloud records matrix database.", "alert-danger");
+                triggerLoading(false);
+            });
+    }
+
+    function renderTable(records) {
+        localDataCache = records;
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        if (!records || records.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-5">No student records synchronized.</td></tr>`;
+            return;
+        }
+
+        for (let i = records.length - 1; i >= 0; i--) {
+            const row = records[i];
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="text-muted py-3 px-4 fw-mono">${row.id}</td>
+                <td class="fw-bold text-dark">${escapeHtml(row.name)}</td>
+                <td><span class="badge bg-light text-dark border px-3 py-2 fw-semibold">${escapeHtml(row.course)}</span></td>
+                <td class="text-center py-3 px-4">
+                    <div class="btn-group">
+                        <button onclick="startEdit(${row.rowIndex})" class="btn btn-sm btn-outline-primary px-3">Edit</button>
+                        <button onclick="deleteRecord(${row.rowIndex})" class="btn btn-sm btn-outline-danger px-3">Delete</button>
+                    </div>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        }
+    }
+
+    function processForm() {
+        if (!validateForm()) return;
+
+        const name = document.getElementById('studentName').value.trim();
+        const course = document.getElementById('studentCourse').value.trim();
+        const rowIndex = document.getElementById('rowIndex').value;
+        const isEditing = rowIndex !== "";
+
+        const payload = {
+            name: name,
+            course: course,
+            action: isEditing ? "update" : "add",
+            rowIndex: rowIndex
+        };
+
+        triggerLoading(true);
+        document.getElementById('btnText').innerText = "Processing Cloud Sync...";
+
+        fetch(WEB_APP_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        }).then(() => {
+            setTimeout(function() {
+                fetchRecords();
+                resetForm();
+                showNotification(
+                    isEditing ? "Student profile record safely modified." : "New student directory item registered.", 
+                    "alert-success"
+                );
+            }, 800); 
+        }).catch(err => {
+            console.error(err);
+            showNotification("Transaction pipeline sync issue occurred.", "alert-danger");
+            triggerLoading(false);
+        });
+    }
+
+    function startEdit(rowIndex) {
+        const student = localDataCache.find(r => r.rowIndex === rowIndex);
+        if (!student) return;
+
+        document.getElementById('rowIndex').value = rowIndex;
+        document.getElementById('studentName').value = student.name;
+        document.getElementById('studentCourse').value = student.course;
+
+        document.getElementById('formTitle').innerText = "Modify Record";
+        document.getElementById('btnText').innerText = "Save Changes";
+        document.getElementById('cancelBtn').classList.remove('d-none');
+    }
+
+    function deleteRecord(rowIndex) {
+        if (!confirm("Are you sure you want to completely drop this record?")) return;
+
+        triggerLoading(true);
+
+        fetch(WEB_APP_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "delete", rowIndex: rowIndex })
+        }).then(() => {
+            setTimeout(function() {
+                fetchRecords();
+                showNotification("Student configuration dropped completely.", "alert-warning");
+            }, 500);
+        }).catch(err => {
+            console.error(err);
+            showNotification("Delete routine command sequence dropped.", "alert-danger");
+            triggerLoading(false);
+        });
+    }
+
+    function resetForm() {
+        document.getElementById('studentForm').reset();
+        document.getElementById('rowIndex').value = "";
+        document.getElementById('formTitle').innerText = "Register Student";
+        document.getElementById('btnText').innerText = "Add Student Profile";
+        document.getElementById('submitBtn').disabled = false;
+        document.getElementById('cancelBtn').classList.add('d-none');
+        ['studentName', 'studentCourse'].forEach(id => {
+            document.getElementById(id).classList.remove('is-valid', 'is-invalid');
+        });
+    }
+
+    function validateForm() {
+        const nameInput = document.getElementById('studentName').value.trim();
+        const courseInput = document.getElementById('studentCourse').value.trim();
+        let isValid = true;
+        
+        const nameRegex = /^[A-Za-z\s.\-,]+$/;
+        if (nameInput === "" || !nameRegex.test(nameInput)) {
+            document.getElementById('nameError').classList.remove('d-none');
+            document.getElementById('studentName').classList.add('is-invalid');
+            isValid = false;
+        } else {
+            document.getElementById('nameError').classList.add('d-none');
+            document.getElementById('studentName').classList.remove('is-invalid');
+            document.getElementById('studentName').classList.add('is-valid');
+        }
+        
+        if (courseInput === "") {
+            document.getElementById('courseError').classList.remove('d-none');
+            document.getElementById('studentCourse').classList.add('is-invalid');
+            isValid = false;
+        } else {
+            document.getElementById('courseError').classList.add('d-none');
+            document.getElementById('studentCourse').classList.remove('is-invalid');
+            document.getElementById('studentCourse').classList.add('is-valid');
+        }
+        return isValid;
+    }
+
+    function escapeHtml(text) {
+        const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+        return String(text).replace(/[&<>"']/g, m => map[m]);
+    }
+    </script>
+</body>
+</html>
